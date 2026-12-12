@@ -1,0 +1,42 @@
+name: Build N64 Studio for Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "**.py"
+      - "requirements.txt"
+      - ".github/workflows/build-windows.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Build executable
+        run: |
+          pyinstaller --noconfirm --clean --windowed --name "N64 Studio" --collect-all PySide6 main.py
+
+      - name: Upload Windows application
+        uses: actions/upload-artifact@v4
+        with:
+          name: N64-Studio-Windows
+          path: dist/N64 Studio/
+          if-no-files-found: error
+          retention-days: 30
