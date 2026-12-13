@@ -33,6 +33,7 @@ DEFAULT_KEYBOARD = {
 class InputBindingsDialog(QDialog):
     def __init__(self, saved, parent=None):
         super().__init__(parent)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setWindowTitle("N64 Studio - Input Bindings")
         self.setMinimumWidth(650)
         self.saved = dict(saved or {})
@@ -45,6 +46,7 @@ class InputBindingsDialog(QDialog):
         self.status.setWordWrap(True)
         self.capture_key = None
         self.capture_label = None
+        self.capture_armed = False
         self.joystick = None
         self._pygame_ready = False
 
@@ -124,7 +126,9 @@ class InputBindingsDialog(QDialog):
                 return
         self.capture_key = key
         self.capture_label = label
-        self.status.setText("Press the input for " + label + " (Esc cancels)...")
+        self.capture_armed = False
+        self.status.setText("Release any buttons, then press the input for " + label + " (Esc cancels)...")
+        self.setFocus(Qt.FocusReason.OtherFocusReason)
         self.timer.start()
 
     def poll_input(self):
@@ -134,6 +138,15 @@ class InputBindingsDialog(QDialog):
         try:
             if self.mode.currentText() == "Controller" and self.joystick:
                 pygame.event.pump()
+                buttons = [self.joystick.get_button(i) for i in range(self.joystick.get_numbuttons())]
+                hats = [self.joystick.get_hat(i) for i in range(self.joystick.get_numhats())]
+                axes = [self.joystick.get_axis(i) for i in range(self.joystick.get_numaxes())]
+                if not self.capture_armed:
+                    neutral = not any(buttons) and not any(x or y for x, y in hats) and not any(abs(v) > 0.25 for v in axes)
+                    if neutral:
+                        self.capture_armed = True
+                        self.status.setText("Ready! Press a controller button or move a stick for " + self.capture_label + "...")
+                    return
                 for button in range(self.joystick.get_numbuttons()):
                     if self.joystick.get_button(button):
                         self.set_binding(self.capture_key, f"button({button})")
@@ -189,6 +202,7 @@ class InputBindingsDialog(QDialog):
         self.value_labels[key].setText(value)
         self.status.setText("Bound " + self.capture_label + " to " + value)
         self.capture_key = None
+        self.capture_armed = False
         self.timer.stop()
 
     def values(self):
