@@ -7,6 +7,7 @@ A Windows desktop front-end for the Mupen64Plus Nintendo 64 emulator.
 - Import .z64, .n64 and .v64 files.
 - Launch games through a separately installed Mupen64Plus Windows build.
 - Configure the emulator executable, fullscreen launch and optional command-line arguments.
+- Bind N64 controls to a keyboard or connected SDL-compatible gamepad, including Xbox controllers connected by USB or Bluetooth.
 - Build a standalone N64 Studio Windows application with GitHub Actions.
 
 N64 Studio is a front-end, not a new N64 hardware emulator. Actual game emulation is performed by Mupen64Plus.
