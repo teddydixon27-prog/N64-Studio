@@ -3,7 +3,8 @@ import os
 from pathlib import Path
 
 import pygame
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, QEvent
+from PySide6.QtWidgets import QApplication
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QComboBox,
     QGridLayout, QMessageBox, QDialogButtonBox
@@ -47,6 +48,9 @@ class InputBindingsDialog(QDialog):
         self.capture_key = None
         self.capture_label = None
         self.capture_armed = False
+        self.initial_buttons = []
+        self.initial_hats = []
+        self.initial_axes = []
         self.joystick = None
         self._pygame_ready = False
 
@@ -88,6 +92,9 @@ class InputBindingsDialog(QDialog):
         self.timer = QTimer(self)
         self.timer.setInterval(15)
         self.timer.timeout.connect(self.poll_input)
+        app = QApplication.instance()
+        if app:
+            app.installEventFilter(self)
 
     def refresh_devices(self):
         self.devices.clear()
@@ -126,9 +133,13 @@ class InputBindingsDialog(QDialog):
                 return
         self.capture_key = key
         self.capture_label = label
-        self.capture_armed = False
-        self.status.setText("Release any buttons, then press the input for " + label + " (Esc cancels)...")
-        self.setFocus(Qt.FocusReason.OtherFocusReason)
+        self.capture_armed = True
+        self.status.setText("Waiting for a key or controller input for " + label + " (Esc cancels)...")
+        if self.joystick:
+            pygame.event.pump()
+            self.initial_buttons = [self.joystick.get_button(i) for i in range(self.joystick.get_numbuttons())]
+            self.initial_hats = [self.joystick.get_hat(i) for i in range(self.joystick.get_numhats())]
+            self.initial_axes = [self.joystick.get_axis(i) for i in range(self.joystick.get_numaxes())]
         self.timer.start()
 
     def poll_input(self):
@@ -141,25 +152,21 @@ class InputBindingsDialog(QDialog):
                 buttons = [self.joystick.get_button(i) for i in range(self.joystick.get_numbuttons())]
                 hats = [self.joystick.get_hat(i) for i in range(self.joystick.get_numhats())]
                 axes = [self.joystick.get_axis(i) for i in range(self.joystick.get_numaxes())]
-                if not self.capture_armed:
-                    neutral = not any(buttons) and not any(x or y for x, y in hats) and not any(abs(v) > 0.25 for v in axes)
-                    if neutral:
-                        self.capture_armed = True
-                        self.status.setText("Ready! Press a controller button or move a stick for " + self.capture_label + "...")
-                    return
                 for button in range(self.joystick.get_numbuttons()):
-                    if self.joystick.get_button(button):
+                    if self.joystick.get_button(button) and (button >= len(self.initial_buttons) or not self.initial_buttons[button]):
                         self.set_binding(self.capture_key, f"button({button})")
                         return
                 for hat in range(self.joystick.get_numhats()):
                     x, y = self.joystick.get_hat(hat)
-                    if x or y:
+                    old_x, old_y = self.initial_hats[hat] if hat < len(self.initial_hats) else (0, 0)
+                    if (x or y) and (x, y) != (old_x, old_y):
                         direction = "right" if x > 0 else "left" if x < 0 else "up" if y > 0 else "down"
                         self.set_binding(self.capture_key, f"hat({hat} {direction})")
                         return
                 for axis in range(self.joystick.get_numaxes()):
                     value = self.joystick.get_axis(axis)
-                    if abs(value) > 0.65:
+                    old_value = self.initial_axes[axis] if axis < len(self.initial_axes) else 0.0
+                    if abs(value - old_value) > 0.55 and abs(value) > 0.5:
                         sign = "+" if value > 0 else "-"
                         self.set_binding(self.capture_key, f"axis({axis}{sign})")
                         return
@@ -168,13 +175,13 @@ class InputBindingsDialog(QDialog):
             self.timer.stop()
             self.capture_key = None
 
-    def keyPressEvent(self, event):
-        if self.capture_key and self.mode.currentText() == "Keyboard":
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.KeyPress and self.capture_key and self.mode.currentText() == "Keyboard":
             if event.key() == Qt.Key.Key_Escape:
                 self.capture_key = None
                 self.timer.stop()
                 self.status.setText("Binding cancelled.")
-                return
+                return True
             key_map = {
                 Qt.Key.Key_Up: pygame.K_UP, Qt.Key.Key_Down: pygame.K_DOWN,
                 Qt.Key.Key_Left: pygame.K_LEFT, Qt.Key.Key_Right: pygame.K_RIGHT,
@@ -190,8 +197,8 @@ class InputBindingsDialog(QDialog):
                     code = None
             if code is not None:
                 self.set_binding(self.capture_key, f"key({code})")
-                return
-        super().keyPressEvent(event)
+                return True
+        return super().eventFilter(watched, event)
 
     def set_binding(self, key, value):
         if key in ("X Axis", "Y Axis") and value.startswith("axis("):
