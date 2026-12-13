@@ -132,33 +132,53 @@ class InputBindingsDialog(QDialog):
             self.timer.stop()
             return
         try:
-            for event in pygame.event.get():
-                if event.type == pygame.KEYDOWN:
-                    if event.key == pygame.K_ESCAPE:
-                        self.status.setText("Binding cancelled.")
-                        self.capture_key = None
-                        self.timer.stop()
+            if self.mode.currentText() == "Controller" and self.joystick:
+                pygame.event.pump()
+                for button in range(self.joystick.get_numbuttons()):
+                    if self.joystick.get_button(button):
+                        self.set_binding(self.capture_key, f"button({button})")
                         return
-                    if self.mode.currentText() == "Keyboard":
-                        self.set_binding(self.capture_key, f"key({event.key})")
-                        return
-                if self.mode.currentText() == "Controller":
-                    if event.type == pygame.JOYBUTTONDOWN:
-                        self.set_binding(self.capture_key, f"button({event.button})")
-                        return
-                    if event.type == pygame.JOYHATMOTION and event.value != (0, 0):
-                        x, y = event.value
+                for hat in range(self.joystick.get_numhats()):
+                    x, y = self.joystick.get_hat(hat)
+                    if x or y:
                         direction = "right" if x > 0 else "left" if x < 0 else "up" if y > 0 else "down"
-                        self.set_binding(self.capture_key, f"hat({event.hat} {direction})")
+                        self.set_binding(self.capture_key, f"hat({hat} {direction})")
                         return
-                    if event.type == pygame.JOYAXISMOTION and abs(event.value) > 0.65:
-                        sign = "+" if event.value > 0 else "-"
-                        self.set_binding(self.capture_key, f"axis({event.axis}{sign})")
+                for axis in range(self.joystick.get_numaxes()):
+                    value = self.joystick.get_axis(axis)
+                    if abs(value) > 0.65:
+                        sign = "+" if value > 0 else "-"
+                        self.set_binding(self.capture_key, f"axis({axis}{sign})")
                         return
         except Exception as exc:
             self.status.setText("Input read error: " + str(exc))
             self.timer.stop()
             self.capture_key = None
+
+    def keyPressEvent(self, event):
+        if self.capture_key and self.mode.currentText() == "Keyboard":
+            if event.key() == Qt.Key.Key_Escape:
+                self.capture_key = None
+                self.timer.stop()
+                self.status.setText("Binding cancelled.")
+                return
+            key_map = {
+                Qt.Key.Key_Up: pygame.K_UP, Qt.Key.Key_Down: pygame.K_DOWN,
+                Qt.Key.Key_Left: pygame.K_LEFT, Qt.Key.Key_Right: pygame.K_RIGHT,
+                Qt.Key.Key_Return: pygame.K_RETURN, Qt.Key.Key_Space: pygame.K_SPACE,
+                Qt.Key.Key_Shift: pygame.K_LSHIFT, Qt.Key.Key_Control: pygame.K_LCTRL,
+                Qt.Key.Key_Alt: pygame.K_LALT, Qt.Key.Key_Tab: pygame.K_TAB,
+            }
+            code = key_map.get(event.key())
+            if code is None and event.text():
+                try:
+                    code = pygame.key.key_code(event.text().lower())
+                except ValueError:
+                    code = None
+            if code is not None:
+                self.set_binding(self.capture_key, f"key({code})")
+                return
+        super().keyPressEvent(event)
 
     def set_binding(self, key, value):
         if key in ("X Axis", "Y Axis") and value.startswith("axis("):
