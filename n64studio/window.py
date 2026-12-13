@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 )
 
 from .storage import load_data, save_data
+from .input_bindings import InputBindingsDialog, write_mupen_input_config
 
 ROM_FILTER = "Nintendo 64 ROMs (*.z64 *.n64 *.v64);;All files (*.*)"
 
@@ -106,6 +107,10 @@ class MainWindow(QMainWindow):
         add_button.clicked.connect(self.add_games)
         header.addWidget(add_button)
 
+        input_button = QPushButton("Input Bindings")
+        input_button.clicked.connect(self.open_input_bindings)
+        header.addWidget(input_button)
+
         settings_button = QPushButton("Settings")
         settings_button.clicked.connect(self.open_settings)
         header.addWidget(settings_button)
@@ -163,6 +168,9 @@ class MainWindow(QMainWindow):
         settings_action = QAction("Settings", self)
         settings_action.triggered.connect(self.open_settings)
         self.menuBar().addAction(settings_action)
+        input_action = QAction("Input Bindings", self)
+        input_action.triggered.connect(self.open_input_bindings)
+        self.menuBar().addAction(input_action)
 
         self.setStyleSheet("""
             QMainWindow, QWidget { background: #151923; color: #eef2ff; font-size: 14px; }
@@ -255,6 +263,21 @@ class MainWindow(QMainWindow):
             self.data.update(dialog.values())
             save_data(self.data)
 
+    def open_input_bindings(self):
+        dialog = InputBindingsDialog(self.data.get("input_bindings", {}), self)
+        if dialog.exec():
+            self.data["input_bindings"] = dialog.values()
+            save_data(self.data)
+            try:
+                write_mupen_input_config(self.data["input_bindings"])
+                QMessageBox.information(
+                    self, "Input bindings saved",
+                    "Your controller bindings have been saved for Mupen64Plus. "
+                    "Close and relaunch any running game to use them."
+                )
+            except OSError as exc:
+                QMessageBox.critical(self, "Could not save bindings", str(exc))
+
     def launch_selected(self, *_):
         rom = self.selected_path()
         if not rom:
@@ -272,6 +295,13 @@ class MainWindow(QMainWindow):
             self.open_settings()
             emulator = self.data.get("emulator", "")
         if not emulator or not Path(emulator).is_file():
+            return
+
+        try:
+            if self.data.get("input_bindings"):
+                write_mupen_input_config(self.data["input_bindings"])
+        except OSError as exc:
+            QMessageBox.critical(self, "Input configuration error", str(exc))
             return
 
         args = [emulator]
